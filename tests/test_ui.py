@@ -20,7 +20,8 @@ from camsense.ui.worker import AnalysisWorker, to_rgb_array
 def app():
     # The first import of MediaPipe can take longer than a test's wait on a cold CI machine.
     # Do it here, untimed, so the worker thread's import later is instant.
-    import camsense.core.analyzer  # noqa: F401
+    import mediapipe  # noqa: F401
+    from mediapipe.tasks.python import vision  # noqa: F401
 
     instance = QApplication.instance() or QApplication([])
     instance.setStyleSheet(theme.STYLE_SHEET)
