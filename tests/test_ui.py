@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication
 from camsense.core import Box, Event
 from camsense.ui import theme
 from camsense.ui.main_window import MainWindow
-from camsense.ui.worker import AnalysisWorker, to_rgb_array
+from camsense.ui.worker import AnalysisWorker, make_worker, to_rgb_array
 
 
 @pytest.fixture(scope="module")
@@ -51,6 +51,22 @@ def test_to_rgb_array_handles_padded_rows(app):
     array = to_rgb_array(image)
     assert array.shape == (7, 33, 3)
     assert tuple(array[3, 32]) == (10, 20, 30)
+
+
+def test_worker_waits_to_load_until_its_signals_are_connected(app, tmp_path: Path):
+    # Without models the load fails at once. If the thread started on its own, that failure could
+    # come before the window connects to it, and the window would say "Loading the models…" forever.
+    worker, thread = make_worker(tmp_path, None)
+    assert not thread.isRunning()
+    messages = []
+    worker.failed.connect(messages.append)
+    thread.start()
+    try:
+        assert wait_for(lambda: bool(messages))
+        assert "models" in messages[0]
+    finally:
+        thread.quit()
+        thread.wait()
 
 
 def test_worker_without_models_reports_and_keeps_answering(app, tmp_path: Path):

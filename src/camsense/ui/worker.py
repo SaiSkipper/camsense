@@ -174,11 +174,15 @@ class AnalysisWorker(QObject):
             self._analyzer = None
 
 
-def start_worker(model_dir: Path, days_dir: Path | None) -> tuple[AnalysisWorker, QThread]:
+def make_worker(model_dir: Path, days_dir: Path | None) -> tuple[AnalysisWorker, QThread]:
+    """The worker on its own thread, not started yet: connect its signals first, then ``thread.start()``.
+
+    Starting the thread loads the models. Without models that fails at once, so a thread started
+    before ``ready`` and ``failed`` are connected could report to no one.
+    """
     thread = QThread()
     thread.setObjectName("analysis")
     worker = AnalysisWorker(model_dir, days_dir)
     worker.moveToThread(thread)
     thread.started.connect(worker.load)
-    thread.start()
     return worker, thread

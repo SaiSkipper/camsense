@@ -41,7 +41,7 @@ from .icons import app_icon, icon
 from .place_dialog import PlaceDialog
 from .source import VIDEO_TYPES, FrameSource, cameras
 from .video import VideoView
-from .worker import start_worker
+from .worker import make_worker
 
 MAX_LOG = 1000
 MAX_EVENTS = 5000  # kept in memory for Save log; a busy room makes many come/go events a day
@@ -158,7 +158,7 @@ class MainWindow(QMainWindow):
         outer.addLayout(body, 1)
         self.toast = Toast(root)
 
-        self.worker, self.thread = start_worker(self.folder, self.data / "days")
+        self.worker, self.thread = make_worker(self.folder, self.data / "days")
         self.worker.notice.connect(self.toast.show_message)
         self.source_started.connect(self.worker.begin_source)
         self.mode_changed.connect(self.worker.set_mode)
@@ -174,6 +174,7 @@ class MainWindow(QMainWindow):
         self.sleep_after_changed.connect(self.worker.set_sleep_after)
         QShortcut(QKeySequence("Space"), self, activated=self._toggle)
         QShortcut(QKeySequence("Ctrl+S"), self, activated=self._snapshot)
+        self.thread.start()  # only now, so the models' ready/failed signals have somewhere to go
 
     # ------------------------------------------------------------------ layout
     def _header(self) -> QHBoxLayout:
