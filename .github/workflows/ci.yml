@@ -30,5 +30,15 @@ jobs:
       - name: Check Qt libraries load
         if: runner.os == 'Linux'
         run: python -c "import PySide6.QtMultimedia"
+      # The three MediaPipe models (about 20 MB), so the real-model tests run here too.
+      # The app's own downloader checks each file's SHA-256; the cache keeps them between runs.
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/camsense-models
+          key: mediapipe-models-${{ hashFiles('src/camsense/core/models.py') }}
+      - name: Models
+        run: python -c "import sys; from pathlib import Path; from camsense.core import models; models.download(Path(sys.argv[1]))" "${{ runner.temp }}/camsense-models"
       - run: ruff check .
-      - run: pytest -q
+      - run: pytest -q -rs
+        env:
+          CAMSENSE_MODELS: ${{ runner.temp }}/camsense-models
