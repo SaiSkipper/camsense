@@ -89,6 +89,9 @@ pip install -e .
 camsense                      # or: python -m camsense
 ```
 
+On Ubuntu or Debian, MediaPipe and Qt also need a few system libraries:
+`sudo apt install libgles2 libegl1 libgl1 libxkbcommon0`.
+
 On first start the app downloads three Google MediaPipe models (about 20 MB, once) into
 `%LOCALAPPDATA%\CamSense\models` (`~/.local/share/camsense/models` on Linux). Each file is checked
 against a pinned SHA-256 fingerprint before it's used. To keep them somewhere else, set
