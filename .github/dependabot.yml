@@ -4,6 +4,11 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    ignore:
+      # MediaPipe 0.10.35 and later ship a usage logger that contacts Google while
+      # the models run. tests/test_privacy.py fails on it, so stay on 0.10.33.
+      - dependency-name: mediapipe
+        versions: [">0.10.33"]
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
