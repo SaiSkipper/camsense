@@ -1,5 +1,9 @@
 # CamSense
 
+[![CI](https://github.com/SaiSkipper/camsense/actions/workflows/ci.yml/badge.svg)](https://github.com/SaiSkipper/camsense/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.10%E2%80%933.12-3776AB?logo=python&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-blue)
+
 A desktop app that watches a camera (or a video file) and shows **what each worker is doing, and how
 their day went**: at their place, busy, on the phone, asleep, away. It has two modes, one for a
 camera close to one person's desk and one for a camera over a whole room, shop or workshop. It runs
