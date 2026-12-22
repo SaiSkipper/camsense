@@ -120,6 +120,8 @@ class AnalysisWorker(QObject):
         self._now = 0.0
         self.workday.close()
         self.workday = self._new_day(is_file)
+        if self._analyzer is None:  # an error stopped the analysis: starting again is a fresh try
+            self.load()
 
     @Slot()
     def end_source(self) -> None:

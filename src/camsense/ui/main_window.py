@@ -5,11 +5,12 @@ from __future__ import annotations
 import os
 import sys
 from collections import deque
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QMetaObject, QPropertyAnimation, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEasingCurve, QMetaObject, QPropertyAnimation, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QImage, QKeySequence, QShortcut
+from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -54,6 +55,15 @@ def model_dir() -> Path:
 def data_dir() -> Path:
     """Where the app keeps its own files (day activity, places): next to the models folder."""
     return models.default_dir().parent
+
+
+Location = QStandardPaths.StandardLocation
+
+
+def user_folder(kind: Location) -> Path:
+    """The user's Pictures, Documents or Videos folder, wherever it is: OneDrive moves them, and
+    the plain ~/Documents left behind is one nobody looks in."""
+    return Path(QStandardPaths.writableLocation(kind) or Path.home())
 
 
 def dark_title_bar(window: QWidget) -> None:
@@ -127,9 +137,9 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1100, 680)
         self.folder = folder or model_dir()
         self.data = data or data_dir()  # tests pass a temp folder
-        self.events: deque[Event] = deque(maxlen=MAX_EVENTS)
+        self.events: deque[tuple[datetime, Event]] = deque(maxlen=MAX_EVENTS)  # with the clock time of each
         self._source_name = ""  # the video file's name, or "" for the camera
-        self.started = datetime.now()
+        self._source_started = datetime.now()  # events count their seconds from here
         self.cards: dict[str, WorkerCard] = {}
         self.mode = "solo"
         self.places: list[Place] = []
@@ -209,6 +219,8 @@ class MainWindow(QMainWindow):
         row.addSpacing(8)
         self.camera_box = QComboBox()
         self._fill_cameras()
+        self._devices = QMediaDevices(self)
+        self._devices.videoInputsChanged.connect(self._fill_cameras)  # plugged in or out while the app is open
         row.addWidget(self.camera_box)
         video_button = QPushButton(" Video file", icon=icon("video", theme.TEXT))
         video_button.setToolTip("Analyse a recorded video instead of the camera")
@@ -358,13 +370,16 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ camera
     def _fill_cameras(self) -> None:
+        chosen = self.camera_box.currentData()
         self.camera_box.clear()
         devices = cameras()
         for device in devices:
             self.camera_box.addItem(device.description(), device)
+            if chosen is not None and device.id() == chosen.id():
+                self.camera_box.setCurrentIndex(self.camera_box.count() - 1)
         if not devices:
             self.camera_box.addItem("No camera found")
-            self.camera_box.setEnabled(False)
+        self.camera_box.setEnabled(bool(devices))
 
     def _set_running(self, running: bool) -> None:
         if running:
@@ -388,7 +403,8 @@ class MainWindow(QMainWindow):
 
     def _open_video(self) -> None:
         patterns = " ".join(f"*{t}" for t in VIDEO_TYPES)
-        path, _ = QFileDialog.getOpenFileName(self, "Open a video", str(Path.home() / "Videos"), f"Videos ({patterns})")
+        folder = str(user_folder(Location.MoviesLocation))
+        path, _ = QFileDialog.getOpenFileName(self, "Open a video", folder, f"Videos ({patterns})")
         if path:
             self._use_camera_key("file:" + Path(path).name)
             self._begin(camera=False, name=Path(path).name)
@@ -402,6 +418,7 @@ class MainWindow(QMainWindow):
 
     def _begin(self, camera: bool, name: str = "") -> None:
         self._camera_mode = camera
+        self._source_started = datetime.now()
         self._source_name = "" if camera else name
         self._last_snapshot = None  # the report follows the source that's playing now
         self._latest = None  # a frame of the last source must not reach the new one's day
@@ -541,7 +558,7 @@ class MainWindow(QMainWindow):
         self.count_chip.setText(f"{people} in view")
 
     def _add_event(self, event: Event) -> None:
-        self.events.append(event)
+        self.events.append((self._source_started + timedelta(seconds=event.time), event))
         item = QListWidgetItem(f"{clock(event.time)}   Person {event.person} {event.text}")
         color = {"phone": "#4FD1E8", "sleep": theme.WARNING, "people": theme.MUTED}.get(event.kind)
         if color:
@@ -567,21 +584,27 @@ class MainWindow(QMainWindow):
         if image.isNull():
             self.toast.show_message("Nothing to save yet. Start the camera first.")
             return
-        folder = Path.home() / "Pictures" / "CamSense"
-        folder.mkdir(parents=True, exist_ok=True)
+        folder = user_folder(Location.PicturesLocation) / "CamSense"
         path = folder / f"snapshot-{datetime.now():%Y%m%d-%H%M%S}.png"
-        image.save(str(path))
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            self.toast.show_message(f"Couldn't save the picture: {e.strerror or e}")
+            return
+        if not image.save(str(path)):  # Qt only says that it failed: disk full, folder not writable
+            self.toast.show_message(f"Couldn't save the picture in {folder}")
+            return
         self.toast.show_message(f"Saved {path.name}", "Show in folder", lambda: _reveal(path))
 
     def _save_log(self) -> None:
         if not self.events:
             self.toast.show_message("The event log is empty.")
             return
-        suggested = str(Path.home() / "Documents" / f"camsense-log-{datetime.now():%Y%m%d-%H%M}.csv")
+        suggested = str(user_folder(Location.DocumentsLocation) / f"camsense-log-{datetime.now():%Y%m%d-%H%M}.csv")
         path, _ = QFileDialog.getSaveFileName(self, "Save event log", suggested, "CSV (*.csv)")
         if path:
             try:
-                saved = save_events(list(self.events), Path(path), self.started)
+                saved = save_events(self.events, Path(path))
             except OSError as e:
                 self.toast.show_message(f"Couldn't save: {e.strerror or e}")
                 return
@@ -598,7 +621,7 @@ class MainWindow(QMainWindow):
         if not blocks:
             self.toast.show_message("Nothing recorded yet today.")
             return
-        suggested = str(Path.home() / "Documents" / f"camsense-report-{datetime.now():%Y-%m-%d}.html")
+        suggested = str(user_folder(Location.DocumentsLocation) / f"camsense-report-{datetime.now():%Y-%m-%d}.html")
         path, _ = QFileDialog.getSaveFileName(self, "Save report", suggested, "Web page (*.html)")
         if not path:
             return

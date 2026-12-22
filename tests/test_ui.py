@@ -400,7 +400,7 @@ def test_events_kept_in_memory_are_capped(app, tmp_path: Path, monkeypatch):
     window = MainWindow(folder=tmp_path, data=tmp_path)
     for i in range(12):
         window._add_event(Event(float(i), 1, "came into view", "people"))
-    assert len(window.events) == 5 and window.events[-1].time == 11.0
+    assert len(window.events) == 5 and window.events[-1][1].time == 11.0
     window.close()
 
 
@@ -418,3 +418,102 @@ def test_no_more_places_than_the_limit(app, tmp_path: Path):
     window._start_place()
     assert str(MAX_PLACES) in window.toast.label.text()
     window.close()
+
+
+def test_the_log_gives_the_time_each_event_happened(app, tmp_path: Path):
+    # Event times count from when their camera or video started, not from when the app was opened.
+    from datetime import datetime, timedelta
+
+    window = MainWindow(folder=tmp_path, data=tmp_path)
+    window._source_started = datetime(2026, 12, 8, 9, 0)
+    window._add_event(Event(10.0, 1, "came into view", "people"))
+    window._begin(camera=True)
+    window._add_event(Event(10.0, 1, "came into view", "people"))
+    first, second = (when for when, _event in window.events)
+    assert first == datetime(2026, 12, 8, 9, 0, 10)
+    assert abs(second - datetime.now() - timedelta(seconds=10)) < timedelta(seconds=5)
+    window.close()
+
+
+def test_a_camera_plugged_in_later_is_offered(app, tmp_path: Path, monkeypatch):
+    class Device:
+        def __init__(self, name):
+            self.name = name
+
+        def description(self):
+            return self.name
+
+        def id(self):
+            return self.name
+
+    found = []
+    monkeypatch.setattr("camsense.ui.main_window.cameras", lambda: list(found))
+    window = MainWindow(folder=tmp_path, data=tmp_path)
+    assert not window.camera_box.isEnabled() and window.camera_box.currentData() is None
+    found.append(Device("USB camera"))
+    window._devices.videoInputsChanged.emit()
+    assert window.camera_box.isEnabled() and window.camera_box.currentText() == "USB camera"
+    found.insert(0, Device("Another camera"))
+    window._devices.videoInputsChanged.emit()
+    assert window.camera_box.currentText() == "USB camera"  # the choice stays
+    window.close()
+
+
+def test_a_snapshot_that_cannot_be_saved_says_so(app, tmp_path: Path, monkeypatch):
+    window = MainWindow(folder=tmp_path, data=tmp_path)
+    picture = QImage(8, 8, QImage.Format.Format_RGB32)
+    monkeypatch.setattr(window.video, "rendered", lambda: picture)
+    monkeypatch.setattr("camsense.ui.main_window.user_folder", lambda _kind: tmp_path)
+    window._snapshot()
+    assert window.toast.label.text().startswith("Saved") and len(list((tmp_path / "CamSense").iterdir())) == 1
+    blocked = tmp_path / "file"
+    blocked.write_text("not a folder")
+    monkeypatch.setattr("camsense.ui.main_window.user_folder", lambda _kind: blocked)
+    window._snapshot()
+    assert window.toast.label.text().startswith("Couldn't save")
+    window.close()
+
+
+def test_starting_again_retries_after_an_error(app, tmp_path: Path):
+    worker = AnalysisWorker(tmp_path)
+    tries = []
+    worker.load = lambda: tries.append(1)
+    worker.begin_source(False)
+    assert tries == [1]
+    worker._analyzer = object()
+    worker.begin_source(False)
+    assert tries == [1]
+
+
+def test_setup_can_be_closed_during_a_stuck_download(app, tmp_path: Path, monkeypatch):
+    import threading
+
+    from camsense.ui import setup_dialog
+
+    stuck, seen = threading.Event(), []
+
+    def download(folder, progress, cancelled):
+        stuck.wait(20)
+        seen.append(cancelled())
+
+    monkeypatch.setattr(setup_dialog.models, "download", download)
+    dialog = setup_dialog.SetupDialog(tmp_path)
+    finished = []
+    dialog._start()
+    dialog._worker.finished.connect(finished.append)
+    dialog.reject()  # returns at once, with the download still hanging
+    assert not stuck.is_set()
+    stuck.set()
+    assert wait_for(lambda: bool(seen), 5000)
+    assert seen == [True] and finished == []
+
+
+def test_setup_shows_an_unexpected_problem(app, tmp_path: Path):
+    from camsense.ui.setup_dialog import SetupDialog
+
+    blocked = tmp_path / "file"
+    blocked.write_text("not a folder")
+    dialog = SetupDialog(blocked / "models")
+    dialog._start()
+    assert wait_for(lambda: dialog.go_button.text() == "Try again", 5000)
+    assert "Couldn't download" in dialog.status.text()

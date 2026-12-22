@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, QThread, Signal, Slot
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout
 
 from ..core import models
@@ -12,6 +13,9 @@ from .icons import app_icon
 
 
 class _Downloader(QObject):
+    """Runs on a plain daemon thread: a connection that hangs can't be interrupted, and Qt aborts the
+    whole app when a QThread is destroyed while it still runs."""
+
     progress = Signal(int, int)
     finished = Signal(str)  # "" on success, otherwise the problem
 
@@ -20,14 +24,16 @@ class _Downloader(QObject):
         self.folder = folder
         self.cancel = False
 
-    @Slot()
     def run(self) -> None:
+        problem = ""
         try:
             models.download(self.folder, self.progress.emit, lambda: self.cancel)
         except models.ModelError as e:
-            self.finished.emit(str(e))
-            return
-        self.finished.emit("")
+            problem = str(e)
+        except Exception as e:  # the folder can't be made, an odd reply...: say so instead of waiting forever
+            problem = f"Couldn't download the models: {e}"
+        if not self.cancel:  # cancelled: the dialog is gone
+            self.finished.emit(problem)
 
 
 class SetupDialog(QDialog):
@@ -58,7 +64,7 @@ class SetupDialog(QDialog):
         buttons = QHBoxLayout()
         buttons.addStretch(1)
         self.quit_button = QPushButton("Not now", objectName="ghostButton")
-        self.quit_button.clicked.connect(self._quit)
+        self.quit_button.clicked.connect(self.reject)
         self.go_button = QPushButton("Download", objectName="primaryButton")
         self.go_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.go_button.clicked.connect(self._start)
@@ -67,27 +73,22 @@ class SetupDialog(QDialog):
         for widget in (title, text, self.bar, self.status):
             layout.addWidget(widget)
         layout.addLayout(buttons)
-        self._thread: QThread | None = None
         self._worker: _Downloader | None = None
 
     def _start(self) -> None:
         self.go_button.setEnabled(False)
         self.bar.show()
         self.status.setText("Downloading…")
-        self._thread = QThread(self)
         self._worker = _Downloader(self.folder)
-        self._worker.moveToThread(self._thread)
-        self._thread.started.connect(self._worker.run)
-        self._worker.progress.connect(self._on_progress)
-        self._worker.finished.connect(self._on_finished)
-        self._thread.start()
+        self._worker.progress.connect(self._on_progress, Qt.ConnectionType.QueuedConnection)
+        self._worker.finished.connect(self._on_finished, Qt.ConnectionType.QueuedConnection)
+        threading.Thread(target=self._worker.run, name="models", daemon=True).start()
 
     def _on_progress(self, done: int, total: int) -> None:
         self.bar.setValue(int(1000 * done / max(total, 1)))
         self.status.setText(f"Downloading… {done / 1_000_000:.1f} of {total / 1_000_000:.1f} MB")
 
     def _on_finished(self, problem: str) -> None:
-        self._stop_thread()
         if problem:
             self.status.setText(problem)
             self.go_button.setText("Try again")
@@ -95,14 +96,8 @@ class SetupDialog(QDialog):
             return
         self.accept()
 
-    def _quit(self) -> None:
+    def reject(self) -> None:
+        """"Not now", Esc and the X all come here."""
         if self._worker is not None:
             self._worker.cancel = True
-        self._stop_thread()
-        self.reject()
-
-    def _stop_thread(self) -> None:
-        if self._thread is not None:
-            self._thread.quit()
-            self._thread.wait(5000)
-            self._thread = None
+        super().reject()

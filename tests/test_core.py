@@ -209,7 +209,7 @@ def test_model_download_checks_the_fingerprint(tmp_path, monkeypatch):
 def test_event_log_csv(tmp_path):
     from camsense.core import Event
 
-    path = save_events([Event(65.0, 1, "picked up a phone", "phone")], tmp_path / "log.csv", datetime(2026, 1, 2, 3, 4, 5))
+    path = save_events([(datetime(2026, 1, 2, 3, 5, 10), Event(65.0, 1, "picked up a phone", "phone"))], tmp_path / "log.csv")
     text = path.read_text(encoding="utf-8-sig")
     assert "2026-01-02 03:05:10,1:05,Person 1,picked up a phone,phone" in text
 
