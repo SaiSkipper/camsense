@@ -80,14 +80,15 @@ in the EU (AI Act, Article 5(1)(f)).
 
 Needs Python 3.10 to 3.12 (MediaPipe has no wheels for 3.13 yet).
 
-```bash
+```powershell
 git clone https://github.com/SaiSkipper/camsense.git
 cd camsense
-python -m venv .venv
-.venv\Scripts\activate        # macOS / Linux: source .venv/bin/activate
-pip install -e .
-camsense                      # or: python -m camsense
+py -3.12 -m venv .venv        # macOS / Linux: python3.12 -m venv .venv
+.venv\Scripts\python -m pip install -e .
+.venv\Scripts\python -m camsense
 ```
+
+On macOS and Linux, write `.venv/bin/python` instead of `.venv\Scripts\python`.
 
 On Ubuntu or Debian, MediaPipe and Qt also need a few system libraries:
 `sudo apt install libgles2 libegl1 libgl1 libxkbcommon0`.
@@ -158,10 +159,10 @@ or discipline anyone, and tell people when a camera is analysing them.
 
 ## Development
 
-```bash
-pip install -e ".[dev]"
-ruff check .
-pytest -q
+```powershell
+.venv\Scripts\python -m pip install -e ".[dev]"
+.venv\Scripts\python -m ruff check .
+.venv\Scripts\python -m pytest -q
 ```
 
 To include the real-model smoke test, point `CAMSENSE_MODELS` at a folder with the downloaded models.
