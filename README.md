@@ -76,6 +76,15 @@ in the EU (AI Act, Article 5(1)(f)).
   7 in Team mode with 13 people in view. Frames that arrive while the last one is still being
   analysed are skipped, so the picture never lags behind.
 
+## Download for Windows
+
+**[Download CamSense-windows.zip](https://github.com/SaiSkipper/camsense/releases/latest/download/CamSense-windows.zip)**,
+extract it and start `CamSense.exe`. Python is not needed.
+At the first start it downloads its three models (20 MB) from Google; after that it works offline.
+
+The program is built from this code by [GitHub Actions](.github/workflows/release.yml), but it is not signed with a
+paid certificate. Windows may warn about it, and Smart App Control refuses to start it. If so, use Python as below.
+
 ## Run it
 
 Needs Python 3.10 to 3.12 (MediaPipe has no wheels for 3.13 yet).
